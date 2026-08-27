@@ -1054,7 +1054,7 @@ fn move_first_and_last_nodes(graph: &mut LGraph) -> IntermediateResult<()> {
         }
     }
 
-    graph.compact_empty_layers();
+    // graph.compact_empty_layers();
 
     if !first_label_nodes.is_empty() {
         graph.insert_layer(0);

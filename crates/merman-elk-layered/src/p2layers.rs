@@ -123,7 +123,7 @@ fn initialize(graph: &LGraph, nodes: &[usize]) -> NGraph {
                 source,
                 target,
                 priority_shortness_weight(edge),
-                1,
+                edge.minlen.max(1) as i32,
             );
         }
     }
