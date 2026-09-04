@@ -8,7 +8,12 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p4nodes/bk/NeighborhoodInformation.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/options/Spacings.java
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use hashbrown::{HashMap, HashSet};
 
 use super::vertical_spacing;
 use crate::graph::{LGraph, LNodeKind, LayeredEdge, PortRef};
@@ -379,8 +384,8 @@ fn vertical_alignment(
             }
 
             let d = neighbors.len();
-            let low = ((d as f64 + 1.0) / 2.0).floor() as usize - 1;
-            let high = ((d as f64 + 1.0) / 2.0).ceil() as usize - 1;
+            let low = libm::floor((d as f64 + 1.0) / 2.0) as usize - 1;
+            let high = libm::ceil((d as f64 + 1.0) / 2.0) as usize - 1;
 
             if layout.vdir == VDirection::Up {
                 for m in (low..=high).rev() {
@@ -983,7 +988,7 @@ fn place_classes(layout: &mut BKAlignedLayout, mut class_graph: ClassGraph) {
             class_graph.nodes.get_mut(&node_id).unwrap().class_shift = Some(0.0);
         }
         let class_shift = class_graph.nodes[&node_id].class_shift.unwrap_or(0.0);
-        let outgoing = std::mem::take(&mut class_graph.nodes.get_mut(&node_id).unwrap().outgoing);
+        let outgoing = core::mem::take(&mut class_graph.nodes.get_mut(&node_id).unwrap().outgoing);
         for edge in outgoing {
             let candidate = class_shift + edge.separation;
             let target = class_graph.nodes.get_mut(&edge.target).unwrap();

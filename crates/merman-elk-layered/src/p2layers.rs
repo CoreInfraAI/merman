@@ -4,7 +4,11 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p2layers/NetworkSimplexLayerer.java
 //! - https://github.com/eclipse-elk/elk/tree/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.common/src/org/eclipse/elk/alg/common/networksimplex
 
-use std::collections::{HashMap, VecDeque};
+use alloc::collections::VecDeque;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::common::networksimplex::{NGraph, NetworkSimplex};
 use crate::graph::{LGraph, LayeredEdge};
@@ -29,7 +33,7 @@ pub fn layer_network_simplex(graph: &mut LGraph) {
     for component in connected_components.iter() {
         let iter_limit = graph.options.thoroughness
             * ITER_LIMIT_FACTOR
-            * (component.len() as f64).sqrt() as usize;
+            * libm::sqrt(component.len() as f64) as usize;
         let mut ngraph = initialize(graph, component);
 
         NetworkSimplex::for_graph(&mut ngraph)

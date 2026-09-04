@@ -10,6 +10,8 @@ use crate::graph::{
 use crate::options::{
     Alignment, DirectionCongruency, ElkDirection, ElkPadding, LayerConstraint, NodeLabelPlacement,
 };
+#[cfg(test)]
+use alloc::string::ToString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphTransformMode {
@@ -449,7 +451,7 @@ impl PointTransform for LPoint {
     }
 
     fn transpose(&mut self) {
-        std::mem::swap(&mut self.x, &mut self.y);
+        core::mem::swap(&mut self.x, &mut self.y);
     }
 }
 
@@ -459,7 +461,7 @@ trait SizeTransform {
 
 impl SizeTransform for LSize {
     fn transpose(&mut self) {
-        std::mem::swap(&mut self.width, &mut self.height);
+        core::mem::swap(&mut self.width, &mut self.height);
     }
 }
 
@@ -471,11 +473,11 @@ trait PaddingTransform {
 
 impl PaddingTransform for LPadding {
     fn swap_left_right(&mut self) {
-        std::mem::swap(&mut self.left, &mut self.right);
+        core::mem::swap(&mut self.left, &mut self.right);
     }
 
     fn swap_top_bottom(&mut self) {
-        std::mem::swap(&mut self.top, &mut self.bottom);
+        core::mem::swap(&mut self.top, &mut self.bottom);
     }
 
     fn transpose(&mut self) {
@@ -493,11 +495,11 @@ impl PaddingTransform for LPadding {
 
 impl PaddingTransform for ElkPadding {
     fn swap_left_right(&mut self) {
-        std::mem::swap(&mut self.left, &mut self.right);
+        core::mem::swap(&mut self.left, &mut self.right);
     }
 
     fn swap_top_bottom(&mut self) {
-        std::mem::swap(&mut self.top, &mut self.bottom);
+        core::mem::swap(&mut self.top, &mut self.bottom);
     }
 
     fn transpose(&mut self) {

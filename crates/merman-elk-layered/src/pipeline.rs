@@ -64,6 +64,11 @@ use crate::transform::{GraphTransformMode, transform_graph_direction};
 use crate::work::{
     NoopWorkControl, WorkControl, WorkError, checked_add, checked_mul, checked_n_log_n, checked_sum,
 };
+use alloc::boxed::Box;
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PipelineError {
@@ -368,7 +373,7 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            slots: std::array::from_fn(|_| Vec::new()),
+            slots: core::array::from_fn(|_| Vec::new()),
             phases: [None; 5],
         }
     }
@@ -1416,7 +1421,7 @@ fn processor_work_units(graph: &LGraph, kind: ProcessorKind) -> Result<usize, Wo
     let base = local_graph_work_units(graph)?;
     let multiplier = match kind {
         ProcessorKind::NetworkSimplexLayerer => {
-            let component_scale = (graph.layerless_nodes.len() as f64).sqrt() as usize;
+            let component_scale = libm::sqrt(graph.layerless_nodes.len() as f64) as usize;
             checked_mul(
                 checked_mul(graph.options.thoroughness, 4)?,
                 component_scale.max(1),
@@ -4095,7 +4100,7 @@ mod tests {
             .position(|port| port.collector_type == Some(PortType::Output))
             .unwrap();
         let marked_edges =
-            std::mem::take(&mut graph.layerless_nodes[0].ports[output_port].outgoing_edges);
+            core::mem::take(&mut graph.layerless_nodes[0].ports[output_port].outgoing_edges);
         for &edge in &marked_edges {
             graph.edges[edge].source.port = input_port;
             graph.edges[edge].reversed = true;
@@ -5066,7 +5071,7 @@ mod tests {
                 }
                 leaf.options.layering_strategy = LayeringStrategy::LongestPath;
 
-                let graph = std::mem::ManuallyDrop::new(graph);
+                let graph = core::mem::ManuallyDrop::new(graph);
                 assert_eq!(
                     validate_ported_graph_processors(&graph),
                     Err(PipelineError::UnsupportedProcessor {

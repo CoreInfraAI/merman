@@ -11,8 +11,8 @@ pub enum WorkError {
     ArithmeticOverflow,
 }
 
-impl std::fmt::Display for WorkError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for WorkError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::Interrupted => "ELK layout work was interrupted by the caller",
             Self::ArithmeticOverflow => "ELK layout work arithmetic overflowed",
@@ -20,7 +20,7 @@ impl std::fmt::Display for WorkError {
     }
 }
 
-impl std::error::Error for WorkError {}
+impl core::error::Error for WorkError {}
 
 /// Caller-owned work control for one ELK import/layout invocation.
 ///

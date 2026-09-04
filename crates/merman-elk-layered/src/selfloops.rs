@@ -7,7 +7,10 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/SelfLoopPostProcessor.java
 //! - https://github.com/eclipse-elk/elk/tree/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/loops
 
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use crate::graph::{
     LGraph, LMargin, LNodeKind, LPoint, LSize, PortRef, PortSide, SelfHyperLoop,
@@ -38,7 +41,7 @@ pub fn preprocess_self_loops(graph: &mut LGraph) {
 }
 
 pub fn restore_self_loop_ports(graph: &mut LGraph) {
-    let mut holders = std::mem::take(&mut graph.self_loop_holders);
+    let mut holders = core::mem::take(&mut graph.self_loop_holders);
     for holder in &mut holders {
         if holder.ports_hidden && !holder.original_port_constraints.is_side_fixed() {
             assign_hidden_port_sides(graph, holder);
@@ -52,7 +55,7 @@ pub fn restore_self_loop_ports(graph: &mut LGraph) {
 }
 
 pub fn route_self_loops(graph: &mut LGraph) {
-    let mut holders = std::mem::take(&mut graph.self_loop_holders);
+    let mut holders = core::mem::take(&mut graph.self_loop_holders);
     for holder in &mut holders {
         determine_loop_routes(graph, holder);
         place_self_loop_labels(graph, holder);
@@ -63,7 +66,7 @@ pub fn route_self_loops(graph: &mut LGraph) {
 }
 
 pub fn postprocess_self_loops(graph: &mut LGraph) {
-    let holders = std::mem::take(&mut graph.self_loop_holders);
+    let holders = core::mem::take(&mut graph.self_loop_holders);
     for holder in &holders {
         let node_position = graph.layerless_nodes[holder.node].position;
         for hyper_loop in &holder.hyper_loops {
@@ -344,7 +347,7 @@ fn assign_hidden_ports_equally(graph: &mut LGraph, holder: &SelfLoopHolder) {
     let mut sorted_loop_indices = (0..holder.hyper_loops.len()).collect::<Vec<_>>();
     sorted_loop_indices.sort_by_key(|loop_index| {
         (
-            std::cmp::Reverse(holder.hyper_loops[*loop_index].ports.len()),
+            core::cmp::Reverse(holder.hyper_loops[*loop_index].ports.len()),
             *loop_index,
         )
     });
@@ -463,7 +466,7 @@ struct PortRestoreTargetAreas {
 impl PortRestoreTargetAreas {
     fn new() -> Self {
         Self {
-            areas: std::array::from_fn(|_| std::array::from_fn(|_| Vec::new())),
+            areas: core::array::from_fn(|_| core::array::from_fn(|_| Vec::new())),
         }
     }
 
@@ -1012,7 +1015,7 @@ fn port_index(graph: &LGraph, port: &crate::graph::LPort) -> usize {
         .and_then(|node| {
             node.ports
                 .iter()
-                .position(|candidate| std::ptr::eq(candidate, port))
+                .position(|candidate| core::ptr::eq(candidate, port))
         })
         .unwrap_or(usize::MAX)
 }
@@ -2056,7 +2059,7 @@ fn compute_routing_slot_positions(graph: &LGraph, holder: &SelfLoopHolder) -> [V
         }
     }
 
-    let mut positions: [Vec<f64>; 5] = std::array::from_fn(|side_index| {
+    let mut positions: [Vec<f64>; 5] = core::array::from_fn(|side_index| {
         let Some(_side) = side_from_ordinal(side_index) else {
             return Vec::new();
         };
@@ -2082,7 +2085,7 @@ fn compute_routing_slot_positions(graph: &LGraph, holder: &SelfLoopHolder) -> [V
         PortSide::West,
     ] {
         let side_index = side.ordinal();
-        let mut side_positions = std::mem::take(&mut positions[side_index]);
+        let mut side_positions = core::mem::take(&mut positions[side_index]);
         let mut current = compute_baseline_position(graph, holder.node, side);
         let factor = if matches!(side, PortSide::North | PortSide::West) {
             -1.0

@@ -8,7 +8,10 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p1cycles/ModelOrderCycleBreaker.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/graph/LEdge.java
 
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use crate::graph::{LGraph, PortRef, reverse_edge};
 use crate::options::LayerConstraint;

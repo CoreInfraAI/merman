@@ -5,7 +5,11 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/LayeredLayoutProvider.java
 //! - https://github.com/mermaid-js/mermaid/blob/7c0cafcf42e76bfaf79d0cbbd12edb986612f014/packages/mermaid-layout-elk/src/render.ts
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use hashbrown::{HashMap, HashSet};
 
 use crate::compound::{
     PendingCompoundSegment, PendingSegmentEndpoint, ScopedHierarchySegment,
@@ -3168,12 +3172,12 @@ mod tests {
         let imported = import_graph_at_scope_and_segments_with_work_control(
             &input,
             &["root"],
-            std::slice::from_ref(&segment),
+            core::slice::from_ref(&segment),
             &mut unlimited,
         )
         .unwrap();
         let required = unlimited.charged;
-        let planning = ImportPlanningWorkPlan::new(&input, std::slice::from_ref(&segment))
+        let planning = ImportPlanningWorkPlan::new(&input, core::slice::from_ref(&segment))
             .unwrap()
             .total()
             .unwrap();
@@ -3201,7 +3205,7 @@ mod tests {
         let error = import_graph_at_scope_and_segments_with_work_control(
             &input,
             &["root"],
-            std::slice::from_ref(&segment),
+            core::slice::from_ref(&segment),
             &mut below_planning,
         )
         .unwrap_err();
@@ -3219,7 +3223,7 @@ mod tests {
         let error = import_graph_at_scope_and_segments_with_work_control(
             &input,
             &["root"],
-            std::slice::from_ref(&segment),
+            core::slice::from_ref(&segment),
             &mut below_materialization,
         )
         .unwrap_err();
@@ -3238,7 +3242,7 @@ mod tests {
             import_graph_at_scope_and_segments_with_work_control(
                 &input,
                 &["root"],
-                std::slice::from_ref(&segment),
+                core::slice::from_ref(&segment),
                 &mut accepted,
             )
             .unwrap();
@@ -4225,7 +4229,7 @@ mod tests {
 
     #[test]
     fn operation_seed_scopes_nested_graphs_and_configuration_invocations() {
-        use std::num::NonZeroU64;
+        use core::num::NonZeroU64;
 
         let mut group = node("group");
         group.hierarchy_handling = Some(HierarchyHandling::IncludeChildren);

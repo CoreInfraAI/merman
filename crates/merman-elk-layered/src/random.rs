@@ -4,7 +4,12 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/GraphConfigurator.java
 //! - OpenJDK `java.util.Random` seed scrambling and `nextInt(int)` semantics.
 
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 const MULTIPLIER: u64 = 0x5DEECE66D;
 const ADDEND: u64 = 0xB;
@@ -20,7 +25,7 @@ const RANDOM_SCOPE_DOMAIN: &str = "merman-elk-layered.random-seed.v2";
 /// source. The source port can then replace only the sentinel without changing the configured
 /// Java `i32` values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OperationSeed(std::num::NonZeroU64);
+pub struct OperationSeed(core::num::NonZeroU64);
 
 impl OperationSeed {
     /// Creates the seed token from a render/layout operation's already-captured random seed.
@@ -28,7 +33,7 @@ impl OperationSeed {
     /// Callers must create one token per operation and reuse it for every graph belonging to that
     /// operation. Requiring `NonZeroU64` prevents a source `randomSeed = 0` sentinel from being
     /// accidentally repurposed as the operation key.
-    pub const fn from_operation_seed(seed: std::num::NonZeroU64) -> Self {
+    pub const fn from_operation_seed(seed: core::num::NonZeroU64) -> Self {
         Self(seed)
     }
 
@@ -460,7 +465,7 @@ mod tests {
 
     fn operation_seed() -> OperationSeed {
         OperationSeed::from_operation_seed(
-            std::num::NonZeroU64::new(0x1234_5678_9abc_def0).expect("nonzero operation seed"),
+            core::num::NonZeroU64::new(0x1234_5678_9abc_def0).expect("nonzero operation seed"),
         )
     }
 }

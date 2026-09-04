@@ -5,6 +5,9 @@
 
 use super::simple::place_nodes_simple;
 use crate::graph::{LGraph, LNodeKind};
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 pub fn place_nodes_linear_segments(graph: &mut LGraph) {
     if graph.layers.is_empty() {

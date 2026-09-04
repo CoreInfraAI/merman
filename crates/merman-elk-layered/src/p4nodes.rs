@@ -12,6 +12,9 @@ pub mod simple;
 
 use crate::common::nodespacing;
 use crate::graph::{InLayerConstraint, LGraph, LNodeKind};
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 pub use bk::place_nodes_brandes_koepf;
 pub use linear_segments::place_nodes_linear_segments;

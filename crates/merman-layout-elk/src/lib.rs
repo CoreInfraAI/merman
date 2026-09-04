@@ -1,3 +1,4 @@
+#![no_std]
 #![forbid(unsafe_code)]
 
 //! Optional ELK layout engine integration for `merman`.
@@ -14,9 +15,18 @@
 //! The crate exposes one Mermaid adapter and one source-backed layered implementation. New layout
 //! behavior must carry a pinned Mermaid or Eclipse ELK source reference.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::fmt::Write as _;
-use std::num::NonZeroU64;
+#[macro_use]
+extern crate alloc;
+
+#[cfg(test)]
+extern crate std;
+
+use alloc::collections::VecDeque;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt::Write as _;
+use core::num::NonZeroU64;
+use hashbrown::{HashMap, HashSet};
 
 mod model;
 use merman_elk_layered as source_port;
@@ -181,7 +191,7 @@ impl Error {
     }
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = core::result::Result<T, Error>;
 
 /// Execute Mermaid's ELK adapter over the source-backed Eclipse ELK layered pipeline.
 pub fn layout(graph: &Graph) -> Result<LayoutResult> {
@@ -392,7 +402,7 @@ fn layout_scopes(
     let index = HierarchyIndex::build(graph, work_control)?;
     work_control.check(index.scopes.len())?;
     work_control.charge(index.scopes.len())?;
-    let mut arena = std::iter::repeat_with(|| None)
+    let mut arena = core::iter::repeat_with(|| None)
         .take(index.scopes.len())
         .collect::<Vec<Option<ScopeLayout>>>();
 
@@ -686,7 +696,7 @@ impl<'a> HierarchyIndex<'a> {
                     &preorder_position,
                     &subtree_size,
                 );
-                let previous_owned = std::mem::take(&mut scope.owned_edges);
+                let previous_owned = core::mem::take(&mut scope.owned_edges);
                 for &original in &previous_owned {
                     edge_model_order[original] = usize::MAX;
                 }
@@ -995,7 +1005,7 @@ fn order_scope_edges_like_elk_importer(
         );
     }
 
-    let mut slots = std::mem::take(&mut scope.edges)
+    let mut slots = core::mem::take(&mut scope.edges)
         .into_iter()
         .map(Some)
         .collect::<Vec<_>>();
@@ -1285,10 +1295,10 @@ fn flatten_scope_layouts(
             .ok_or(WorkError::ArithmeticOverflow)
     })?;
     let mut nodes = Vec::with_capacity(node_capacity);
-    let mut edge_slots = std::iter::repeat_with(|| None)
+    let mut edge_slots = core::iter::repeat_with(|| None)
         .take(index.graph.edges.len())
         .collect::<Vec<Option<EdgeLayout>>>();
-    let mut compound_edges = std::iter::repeat_with(|| None)
+    let mut compound_edges = core::iter::repeat_with(|| None)
         .take(index.graph.edges.len())
         .collect::<Vec<Option<Vec<Option<CompoundEdgeLayoutSegment>>>>>();
     for &scope in &order {
@@ -1383,7 +1393,7 @@ fn actual_source_graph_size(graph: &LGraph) -> source_port::LSize {
     }
 }
 
-fn source_graph_output_work_units(graph: &LGraph) -> std::result::Result<usize, WorkError> {
+fn source_graph_output_work_units(graph: &LGraph) -> core::result::Result<usize, WorkError> {
     let mut total = 0usize;
     let mut output_edge_upper_bound = 0usize;
     let mut stack = vec![graph];
@@ -1448,7 +1458,7 @@ fn source_graph_output_work_units(graph: &LGraph) -> std::result::Result<usize, 
     Ok(total.max(1))
 }
 
-fn comparison_sort_work_units(items: usize) -> std::result::Result<usize, WorkError> {
+fn comparison_sort_work_units(items: usize) -> core::result::Result<usize, WorkError> {
     if items < 2 {
         return Ok(0);
     }
@@ -1458,7 +1468,7 @@ fn comparison_sort_work_units(items: usize) -> std::result::Result<usize, WorkEr
         .ok_or(WorkError::ArithmeticOverflow)
 }
 
-fn write_source_graph_dump(output: &mut String, graph: &LGraph, depth: usize) -> std::fmt::Result {
+fn write_source_graph_dump(output: &mut String, graph: &LGraph, depth: usize) -> core::fmt::Result {
     let mut stack = vec![(graph, depth)];
     while let Some((current, current_depth)) = stack.pop() {
         write_source_graph_dump_frame(output, current, current_depth)?;
@@ -1496,7 +1506,7 @@ fn write_source_graph_dump_frame(
     output: &mut String,
     graph: &LGraph,
     depth: usize,
-) -> std::fmt::Result {
+) -> core::fmt::Result {
     let indent = "  ".repeat(depth);
     writeln!(
         output,
@@ -1897,10 +1907,10 @@ fn order_compound_layout_segments(segments: &mut Vec<CompoundEdgeLayoutSegment>)
         "compound input segments must have unique contiguous depths"
     );
 
-    let mut ordered = std::iter::repeat_with(|| None)
+    let mut ordered = core::iter::repeat_with(|| None)
         .take(segments.len())
         .collect::<Vec<Option<CompoundEdgeLayoutSegment>>>();
-    for segment in std::mem::take(segments) {
+    for segment in core::mem::take(segments) {
         let position = match segment.segment {
             source_port::CompoundEdgeSegment::Output { depth } => output_max - depth,
             source_port::CompoundEdgeSegment::Input { depth } => output_count + depth - input_min,
@@ -2489,7 +2499,7 @@ mod tests {
     }
 
     impl WorkControl for RecordingWorkControl {
-        fn check(&mut self, units: usize) -> std::result::Result<(), WorkError> {
+        fn check(&mut self, units: usize) -> core::result::Result<(), WorkError> {
             self.checked = self
                 .checked
                 .checked_add(units)
@@ -2500,7 +2510,7 @@ mod tests {
             Ok(())
         }
 
-        fn charge(&mut self, units: usize) -> std::result::Result<(), WorkError> {
+        fn charge(&mut self, units: usize) -> core::result::Result<(), WorkError> {
             if units > self.remaining {
                 return Err(WorkError::Interrupted);
             }
@@ -2548,7 +2558,7 @@ mod tests {
             let graph = deep_separate_graph(depth);
             let mut work_control = RecordingWorkControl::unlimited();
             let index = HierarchyIndex::build(&graph, &mut work_control).unwrap();
-            let arena = std::iter::repeat_with(|| None)
+            let arena = core::iter::repeat_with(|| None)
                 .take(index.scopes.len())
                 .collect::<Vec<Option<ScopeLayout>>>();
             for scope in index.postorder.iter().copied() {
@@ -2828,7 +2838,7 @@ mod tests {
         let mut work_control = RecordingWorkControl::unlimited();
         let index = HierarchyIndex::build(&graph, &mut work_control).unwrap();
         let nested_scope = index.child_scope_by_anchor[1].unwrap();
-        let arena = std::iter::repeat_with(|| None)
+        let arena = core::iter::repeat_with(|| None)
             .take(index.scopes.len())
             .collect::<Vec<Option<ScopeLayout>>>();
 
@@ -2968,7 +2978,7 @@ mod tests {
 
         let mut work_control = RecordingWorkControl::unlimited();
         let index = HierarchyIndex::build(&graph, &mut work_control).unwrap();
-        let arena = std::iter::repeat_with(|| None)
+        let arena = core::iter::repeat_with(|| None)
             .take(index.scopes.len())
             .collect::<Vec<Option<ScopeLayout>>>();
         let (input, segments, _) = index
@@ -3344,7 +3354,7 @@ mod tests {
 
     #[test]
     fn raw_layout_rejects_unseeded_elk_zero_but_operation_seed_is_replayable() {
-        use std::num::NonZeroU64;
+        use core::num::NonZeroU64;
 
         let mut graph = flat_graph(vec![leaf("A"), leaf("B")], vec![edge("A-B", "A", "B")]);
         graph.options.layered.random_seed = 0;
@@ -3368,7 +3378,7 @@ mod tests {
 
     #[test]
     fn source_phase_diagnostics_uses_the_same_zero_seed_boundary() {
-        use std::num::NonZeroU64;
+        use core::num::NonZeroU64;
 
         let mut graph = flat_graph(vec![leaf("A"), leaf("B")], vec![edge("A-B", "A", "B")]);
         graph.options.layered.random_seed = 0;

@@ -13,6 +13,11 @@ use super::options::{
 use crate::random::{
     GraphSeedScope, JavaRandom, RandomSeedAuthority, RandomSeedError, RandomSeedPhase,
 };
+use alloc::boxed::Box;
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LGraph {
@@ -125,7 +130,7 @@ impl LGraph {
     pub fn sync_graph_properties_to_options(&mut self) {
         let result = self.try_for_each_graph_mut(|graph| {
             graph.graph_properties.apply_to_options(&mut graph.options);
-            Ok::<(), std::convert::Infallible>(())
+            Ok::<(), core::convert::Infallible>(())
         });
         result.expect("infallible graph property synchronization");
     }
@@ -1067,7 +1072,7 @@ impl LGraph {
             seen[*old_index] = true;
         }
 
-        let old_ports = std::mem::take(&mut self.layerless_nodes[node_index].ports);
+        let old_ports = core::mem::take(&mut self.layerless_nodes[node_index].ports);
         let mut movable_ports = old_ports.into_iter().map(Some).collect::<Vec<_>>();
         let mut old_to_new = vec![0usize; movable_ports.len()];
         let mut reordered = Vec::with_capacity(movable_ports.len());

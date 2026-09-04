@@ -19,7 +19,12 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/InteractiveExternalPortPositioner.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/InvertedPortProcessor.java
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use alloc::collections::VecDeque;
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use hashbrown::{HashMap, HashSet};
 
 use crate::graph::{
     EdgeLabelPlacement, HorizontalLabelAlignment, LGraph, LLabel, LNode, LNodeKind, LPoint, LSize,
@@ -1220,7 +1225,7 @@ fn move_center_labels_to_dummy(graph: &mut LGraph, edge_index: usize, dummy: usi
     let mut retained = Vec::new();
     let mut moved = Vec::new();
 
-    for label in std::mem::take(&mut graph.edges[edge_index].labels) {
+    for label in core::mem::take(&mut graph.edges[edge_index].labels) {
         if label.placement == EdgeLabelPlacement::Center {
             moved.push(label);
         } else {
@@ -1674,7 +1679,7 @@ fn join_long_edges_observed(graph: &mut LGraph, observer: &mut impl LongEdgeJoin
     let mut incoming_edge_positions = index_all_incoming_edges(graph, observer);
 
     for layer_index in 0..graph.layers.len() {
-        let mut layer_nodes = std::mem::take(&mut graph.layers[layer_index].nodes);
+        let mut layer_nodes = core::mem::take(&mut graph.layers[layer_index].nodes);
         let mut retained_count = 0usize;
 
         for node_position in 0..layer_nodes.len() {
@@ -2520,7 +2525,7 @@ fn apply_end_label_cell_layout(
     cell: LabelCellLayout,
 ) {
     let label_label_spacing = graph.options.spacing.label_label;
-    let mut labels = std::mem::take(&mut graph.layerless_nodes[node].ports[port_index].labels);
+    let mut labels = core::mem::take(&mut graph.layerless_nodes[node].ports[port_index].labels);
     let mut cursor = cell.position;
     cursor.x += node_position.x;
     cursor.y += node_position.y;
@@ -2824,14 +2829,13 @@ fn apply_label_side(graph: &mut LGraph, label_dummy: usize, side: LabelSide) {
         .unwrap_or(0.0);
     let port_y = match effective_side {
         LabelSide::Above => {
-            graph.layerless_nodes[label_dummy].size.height - (origin_edge / 2.0).ceil()
+            graph.layerless_nodes[label_dummy].size.height - libm::ceil(origin_edge / 2.0)
         }
         LabelSide::Inline => {
             let edge_label_spacing = graph.options.spacing.edge_label;
-            let port_y =
-                (graph.layerless_nodes[label_dummy].size.height - edge_label_spacing - origin_edge)
-                    .ceil()
-                    / 2.0;
+            let port_y = libm::ceil(
+                graph.layerless_nodes[label_dummy].size.height - edge_label_spacing - origin_edge,
+            ) / 2.0;
             graph.layerless_nodes[label_dummy].size.height -= edge_label_spacing;
             graph.layerless_nodes[label_dummy].size.height -= origin_edge;
             port_y
@@ -2883,7 +2887,7 @@ fn place_label_dummy_labels(graph: &mut LGraph, label_dummy: usize) {
                 -thickness - edge_label_spacing
             },
     };
-    let mut labels = std::mem::take(&mut graph.layerless_nodes[label_dummy].represented_labels);
+    let mut labels = core::mem::take(&mut graph.layerless_nodes[label_dummy].represented_labels);
 
     if graph.options.direction.is_vertical() {
         place_labels_for_vertical_layout(
@@ -3151,7 +3155,7 @@ fn join_long_edge_pair(
     unnecessary_bendpoint: Option<LPoint>,
 ) {
     let dropped_bend_points = graph.edges[dropped_edge].bend_points.clone();
-    let dropped_labels = std::mem::take(&mut graph.edges[dropped_edge].labels);
+    let dropped_labels = core::mem::take(&mut graph.edges[dropped_edge].labels);
 
     graph.edges[surviving_edge].target = dropped_target;
 
@@ -3926,8 +3930,8 @@ fn process_east_west_hierarchical_port_constraints_for_layer(
             left_node.kind == LNodeKind::ExternalPort,
             right_node.kind == LNodeKind::ExternalPort,
         ) {
-            (_, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
+            (_, false) => core::cmp::Ordering::Less,
+            (false, true) => core::cmp::Ordering::Greater,
             (true, true) => left_node
                 .port_ratio_or_position
                 .total_cmp(&right_node.port_ratio_or_position),
@@ -4175,7 +4179,7 @@ pub fn split_edge(graph: &mut LGraph, edge_index: usize, dummy_node: usize) -> O
     graph.layerless_nodes[dummy_node].size.height = thickness;
     let port_position = LPoint {
         x: 0.0,
-        y: (thickness / 2.0).floor(),
+        y: libm::floor(thickness / 2.0),
     };
 
     let dummy_input = graph.add_port(dummy_node, PortType::Input, PortSide::West, port_position)?;

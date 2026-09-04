@@ -2510,6 +2510,8 @@ dependencies = [
 name = "merman-elk-layered"
 version = "0.8.0-alpha.6"
 dependencies = [
+ "hashbrown 0.17.1",
+ "libm",
  "thiserror 2.0.19",
 ]
 
@@ -2562,6 +2564,7 @@ dependencies = [
 name = "merman-layout-elk"
 version = "0.8.0-alpha.6"
 dependencies = [
+ "hashbrown 0.17.1",
  "merman-elk-layered",
  "thiserror 2.0.19",
 ]

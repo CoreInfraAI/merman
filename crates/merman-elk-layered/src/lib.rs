@@ -1,3 +1,5 @@
+#![no_std]
+
 //! Source-backed Eclipse ELK layered port.
 //!
 //! This module mirrors the structure of Eclipse ELK instead of the old compatibility backend:
@@ -5,6 +7,12 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/GraphConfigurator.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/IntermediateProcessorStrategy.java
 //! - https://github.com/eclipse-elk/elk/tree/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/graph
+
+#[macro_use]
+extern crate alloc;
+
+#[cfg(test)]
+extern crate std;
 
 mod common;
 mod compound;

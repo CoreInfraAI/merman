@@ -6,6 +6,9 @@
 
 use crate::graph::{LGraph, LNodeKind};
 use crate::options::Alignment;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 pub mod orthogonal;
 

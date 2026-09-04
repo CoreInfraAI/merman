@@ -15,7 +15,13 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/greedyswitch/BetweenLayerEdgeTwoNodeCrossingsCounter.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/greedyswitch/NorthSouthEdgeNeighbouringNodeCrossingsCounter.java
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use hashbrown::{HashMap, HashSet};
 
 use crate::graph::{LGraph, LNode, LNodeKind, PortRef, PortSide, PortType};
 use crate::options::{OrderingStrategy, PortConstraints};
@@ -476,7 +482,7 @@ impl BarycenterPortDistributor {
             let right_port = &graph.layerless_nodes[node].ports[*right];
 
             let side_order = port_side_order(left_port.side).cmp(&port_side_order(right_port.side));
-            if side_order != std::cmp::Ordering::Equal {
+            if side_order != core::cmp::Ordering::Equal {
                 return side_order;
             }
 
@@ -492,11 +498,11 @@ impl BarycenterPortDistributor {
                 .unwrap_or(0.0);
 
             if left_barycenter == 0.0 && right_barycenter == 0.0 {
-                std::cmp::Ordering::Equal
+                core::cmp::Ordering::Equal
             } else if left_barycenter == 0.0 {
-                std::cmp::Ordering::Less
+                core::cmp::Ordering::Less
             } else if right_barycenter == 0.0 {
-                std::cmp::Ordering::Greater
+                core::cmp::Ordering::Greater
             } else {
                 left_barycenter.total_cmp(&right_barycenter)
             }
@@ -1737,7 +1743,7 @@ impl BarycenterHeuristic {
             let mut insert_at = index;
             while insert_at > 0
                 && self.compare_model_order_nodes(graph, layer[insert_at - 1], node)
-                    == std::cmp::Ordering::Greater
+                    == core::cmp::Ordering::Greater
             {
                 layer[insert_at] = layer[insert_at - 1];
                 insert_at -= 1;
@@ -1753,7 +1759,7 @@ impl BarycenterHeuristic {
         graph: &LGraph,
         first: usize,
         second: usize,
-    ) -> std::cmp::Ordering {
+    ) -> core::cmp::Ordering {
         if let Some(ordering) = self.transitive_ordering(first, second) {
             return ordering;
         }
@@ -1774,7 +1780,7 @@ impl BarycenterHeuristic {
         ordering
     }
 
-    fn transitive_ordering(&mut self, first: usize, second: usize) -> Option<std::cmp::Ordering> {
+    fn transitive_ordering(&mut self, first: usize, second: usize) -> Option<core::cmp::Ordering> {
         self.bigger_than.entry(first).or_default();
         self.bigger_than.entry(second).or_default();
         self.smaller_than.entry(first).or_default();
@@ -1782,11 +1788,11 @@ impl BarycenterHeuristic {
 
         if self.bigger_than[&first].contains(&second) || self.smaller_than[&second].contains(&first)
         {
-            Some(std::cmp::Ordering::Greater)
+            Some(core::cmp::Ordering::Greater)
         } else if self.bigger_than[&second].contains(&first)
             || self.smaller_than[&first].contains(&second)
         {
-            Some(std::cmp::Ordering::Less)
+            Some(core::cmp::Ordering::Less)
         } else {
             None
         }
@@ -1796,22 +1802,22 @@ impl BarycenterHeuristic {
         &mut self,
         first: usize,
         second: usize,
-        ordering: std::cmp::Ordering,
+        ordering: core::cmp::Ordering,
     ) {
         match ordering {
-            std::cmp::Ordering::Less => update_bigger_and_smaller_associations(
+            core::cmp::Ordering::Less => update_bigger_and_smaller_associations(
                 first,
                 second,
                 &mut self.bigger_than,
                 &mut self.smaller_than,
             ),
-            std::cmp::Ordering::Greater => update_bigger_and_smaller_associations(
+            core::cmp::Ordering::Greater => update_bigger_and_smaller_associations(
                 second,
                 first,
                 &mut self.bigger_than,
                 &mut self.smaller_than,
             ),
-            std::cmp::Ordering::Equal => {}
+            core::cmp::Ordering::Equal => {}
         }
     }
 
@@ -1943,12 +1949,12 @@ impl BarycenterHeuristic {
     }
 }
 
-fn compare_barycenters(first: Option<f64>, second: Option<f64>) -> std::cmp::Ordering {
+fn compare_barycenters(first: Option<f64>, second: Option<f64>) -> core::cmp::Ordering {
     match (first, second) {
         (Some(first), Some(second)) => first.total_cmp(&second),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
+        (Some(_), None) => core::cmp::Ordering::Less,
+        (None, Some(_)) => core::cmp::Ordering::Greater,
+        (None, None) => core::cmp::Ordering::Equal,
     }
 }
 

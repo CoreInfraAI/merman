@@ -1,3 +1,5 @@
+use alloc::string::String;
+use alloc::vec::Vec;
 const DEFAULT_NODE_SPACING: f64 = 50.0;
 const DEFAULT_LAYER_SPACING: f64 = 70.0;
 const DEFAULT_GROUP_PADDING_X: f64 = 40.0;

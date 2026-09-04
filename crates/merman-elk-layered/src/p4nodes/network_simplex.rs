@@ -6,6 +6,8 @@
 use super::vertical_spacing;
 use crate::common::networksimplex::{NGraph, NetworkSimplex};
 use crate::graph::{LGraph, LNodeKind};
+#[cfg(test)]
+use alloc::{string::ToString, vec::Vec};
 
 pub fn place_nodes_network_simplex(graph: &mut LGraph) {
     if graph.layers.is_empty() {
@@ -104,8 +106,8 @@ fn add_edge_alignment_constraints(
         let edge_aux = auxiliary.add_node(None);
         let source_anchor = port_y(graph, edge.source.node, edge.source.port);
         let target_anchor = port_y(graph, edge.target.node, edge.target.port);
-        let source_delta = (target_anchor - source_anchor).max(0.0).round();
-        let target_delta = (source_anchor - target_anchor).max(0.0).round();
+        let source_delta = libm::round((target_anchor - source_anchor).max(0.0));
+        let target_delta = libm::round((source_anchor - target_anchor).max(0.0));
         let weight = edge.priority_straightness.max(1) as f64
             * edge_type_weight(
                 graph.layerless_nodes[edge.source.node].kind,
@@ -150,7 +152,7 @@ fn ceil_i32(value: f64) -> i32 {
     if !value.is_finite() {
         return 0;
     }
-    value.ceil().clamp(0.0, i32::MAX as f64) as i32
+    libm::ceil(value).clamp(0.0, i32::MAX as f64) as i32
 }
 
 #[cfg(test)]

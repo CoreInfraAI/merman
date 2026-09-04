@@ -4,7 +4,10 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/compound/CompoundGraphPreprocessor.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/compound/CrossHierarchyEdgeComparator.java
 
-use std::collections::HashMap;
+use alloc::boxed::Box;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::graph::{
     CompoundEdgeSegment, CrossHierarchyEdge, EdgeLabelPlacement, GraphNodeRef, GraphPortRef,
@@ -250,9 +253,9 @@ fn stable_extreme_segment_index(segments: &[PendingCompoundSegment], maximum: bo
         };
         let ordering = compare_compound_segments(candidate.segment, current);
         let replace = if maximum {
-            ordering != std::cmp::Ordering::Less
+            ordering != core::cmp::Ordering::Less
         } else {
-            ordering == std::cmp::Ordering::Less
+            ordering == core::cmp::Ordering::Less
         };
         if replace {
             selected = Some((index, candidate.segment));
@@ -425,7 +428,7 @@ fn preprocess_source_ported_compound_graph_observed(
     if !hierarchy_has_external_ports(graph) {
         let result = graph.try_for_each_graph_mut(|graph| {
             prepare_compound_endpoint_metadata(graph, observer);
-            Ok::<(), std::convert::Infallible>(())
+            Ok::<(), core::convert::Infallible>(())
         });
         result.expect("compound endpoint preprocessing is infallible");
         return;
@@ -467,7 +470,7 @@ fn introduce_source_ported_hierarchy_edge_segments(graph: &mut LGraph) {
         if graph.hierarchy_edges.is_empty() {
             return;
         }
-        let hierarchy_edges = std::mem::take(&mut graph.hierarchy_edges);
+        let hierarchy_edges = core::mem::take(&mut graph.hierarchy_edges);
         let mut segments = Vec::new();
         for edge in hierarchy_edges {
             segments.extend(materialize_hierarchy_edge_segments(&edge));
@@ -659,7 +662,7 @@ pub(crate) fn introduce_source_ported_scoped_edge_segments(
                 );
             }
         }
-        Ok::<(), std::convert::Infallible>(())
+        Ok::<(), core::convert::Infallible>(())
     });
     result.expect("scoped hierarchy segment introduction is infallible");
     assert!(
@@ -1656,13 +1659,13 @@ fn calc_port_side_from_percentages(
 pub fn compare_compound_segments(
     left: CompoundEdgeSegment,
     right: CompoundEdgeSegment,
-) -> std::cmp::Ordering {
+) -> core::cmp::Ordering {
     match (left, right) {
         (CompoundEdgeSegment::Output { .. }, CompoundEdgeSegment::Input { .. }) => {
-            std::cmp::Ordering::Less
+            core::cmp::Ordering::Less
         }
         (CompoundEdgeSegment::Input { .. }, CompoundEdgeSegment::Output { .. }) => {
-            std::cmp::Ordering::Greater
+            core::cmp::Ordering::Greater
         }
         (
             CompoundEdgeSegment::Output { depth: left },
@@ -2221,7 +2224,7 @@ mod tests {
                 let mut input = graph(nodes, vec![edge("leaf-outer", "leaf", "outer")]);
                 input.options.hierarchy_handling = HierarchyHandling::IncludeChildren;
 
-                let mut lgraph = std::mem::ManuallyDrop::new(
+                let mut lgraph = core::mem::ManuallyDrop::new(
                     import_graph(&input).expect("deep hierarchy import"),
                 );
                 // The recursive-layout owner materializes SeparateChildren scopes before they
@@ -2236,7 +2239,7 @@ mod tests {
                             HierarchyHandling::SeparateChildren
                         };
                         graph_order += 1;
-                        Ok::<(), std::convert::Infallible>(())
+                        Ok::<(), core::convert::Infallible>(())
                     })
                     .expect("hierarchy option update is infallible");
 

@@ -14,4 +14,6 @@ keywords = ["elk", "layout", "layered", "diagrams"]
 categories = ["visualization"]
 
 [dependencies]
+libm.workspace = true
+hashbrown = { workspace = true, features = ["default-hasher"] }
 thiserror.workspace = true

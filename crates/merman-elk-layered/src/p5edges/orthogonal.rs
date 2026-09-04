@@ -11,7 +11,11 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p5edges/orthogonal/direction/NorthToSouthRoutingStrategy.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p5edges/orthogonal/direction/SouthToNorthRoutingStrategy.java
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use alloc::collections::{BTreeSet, VecDeque};
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::graph::{LGraph, LPoint, PortRef, PortSide};
 use crate::random::JavaRandom;
@@ -315,7 +319,7 @@ impl HyperEdgeGraph {
         let mut partner = HyperEdgeSegment::new();
         partner.split_partner = Some(segment);
         partner.outgoing_connection_coordinates =
-            std::mem::take(&mut self.segments[segment].outgoing_connection_coordinates);
+            core::mem::take(&mut self.segments[segment].outgoing_connection_coordinates);
         partner.incoming_connection_coordinates.push(split_position);
         self.segments[segment]
             .outgoing_connection_coordinates

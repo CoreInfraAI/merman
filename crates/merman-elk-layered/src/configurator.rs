@@ -7,6 +7,8 @@
 use crate::graph::LGraph;
 use crate::options::{EdgeRouting, ElkDirection, LayeredOptions};
 use crate::random::{JavaRandom, RandomSeedError};
+#[cfg(test)]
+use alloc::string::ToString;
 
 const MIN_EDGE_SPACING: f64 = 2.0;
 

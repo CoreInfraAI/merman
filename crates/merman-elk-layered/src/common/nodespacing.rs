@@ -7,6 +7,9 @@
 
 use crate::graph::{LGraph, LMargin, LPort, PortSide};
 use crate::options::{NodeLabelPlacement, PortAlignment, PortConstraints};
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Rect {

@@ -5,6 +5,8 @@
 
 use super::vertical_spacing;
 use crate::graph::LGraph;
+#[cfg(test)]
+use alloc::{string::ToString, vec::Vec};
 
 pub fn place_nodes_simple(graph: &mut LGraph) {
     if graph.layers.is_empty() {

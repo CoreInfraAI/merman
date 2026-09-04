@@ -7,8 +7,12 @@
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/preserveorder/ModelOrderNodeComparator.java
 //! - https://github.com/eclipse-elk/elk/blob/62d5909f96fad541bc101ad52dabaece6b7eab7e/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/preserveorder/ModelOrderPortComparator.java
 
-use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use alloc::string::String;
+#[cfg(test)]
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cmp::Ordering;
+use hashbrown::{HashMap, HashSet};
 
 use crate::graph::{LGraph, LNodeKind, PortRef, PortSide};
 use crate::options::{OrderingStrategy, PortConstraints, PortSortingStrategy};
@@ -836,7 +840,7 @@ impl<'a> ModelOrderPortComparator<'a> {
         let p2_side = self.graph.layerless_nodes[self.node].ports[p2].side;
 
         if self.port_model_order && p1_side == PortSide::West && p2_side == PortSide::West {
-            std::mem::swap(&mut p1, &mut p2);
+            core::mem::swap(&mut p1, &mut p2);
         }
 
         if let Some(ordering) = self.cached_ordering(p1, p2) {
@@ -1119,7 +1123,7 @@ fn update_bigger_and_smaller_associations<T>(
     bigger_than: &mut HashMap<T, HashSet<T>>,
     smaller_than: &mut HashMap<T, HashSet<T>>,
 ) where
-    T: Copy + Eq + std::hash::Hash,
+    T: Copy + Eq + core::hash::Hash,
 {
     bigger_than.entry(bigger).or_default();
     bigger_than.entry(smaller).or_default();

@@ -14,5 +14,6 @@ keywords = ["mermaid", "elk", "layout", "diagrams"]
 categories = ["visualization"]
 
 [dependencies]
+hashbrown = { workspace = true, features = ["default-hasher"] }
 merman-elk-layered.workspace = true
 thiserror.workspace = true
