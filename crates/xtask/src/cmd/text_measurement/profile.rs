@@ -40,6 +40,44 @@ const SVG_VERTICAL_MAX_FONT_SIZE_PX: u8 = 64;
 const SVG_VERTICAL_PAIR_PROOF_SIZES_PX: [u8; 2] = [10, 16];
 const MERMAID_ENTITY_PLACEHOLDER_CHARS: [char; 4] = ['ﬂ', '°', '¶', 'ß'];
 const PINNED_FONT_METRICS_BROWSER_VERSION: &str = "131.0.6778.204";
+const RUSSIAN_ALPHABET: &str = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+
+#[derive(Debug)]
+struct StaticFontAssets {
+    family: String,
+    css: String,
+    regular_sha256: String,
+    italic_sha256: String,
+}
+
+fn load_static_font_assets(
+    font_family: &str,
+    regular_path: &Path,
+    italic_path: &Path,
+) -> Result<StaticFontAssets, XtaskError> {
+    let read = |path: &Path| {
+        fs::read(path).map_err(|source| XtaskError::ReadFile {
+            path: path.display().to_string(),
+            source,
+        })
+    };
+    let regular = read(regular_path)?;
+    let italic = read(italic_path)?;
+    let regular_sha256 = format!("{:x}", Sha256::digest(&regular));
+    let italic_sha256 = format!("{:x}", Sha256::digest(&italic));
+    let css = serde_json::json!({
+        "family": font_family,
+        "regular_path": regular_path.display().to_string(),
+        "italic_path": italic_path.display().to_string(),
+    })
+    .to_string();
+    Ok(StaticFontAssets {
+        family: font_family.to_string(),
+        css,
+        regular_sha256,
+        italic_sha256,
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 struct SvgVerticalMeasurement {
@@ -510,6 +548,22 @@ fn canonical_probe_plan() -> CanonicalProbePlan {
             .collect(),
         svg_vertical_pair_proof_sizes_px: SVG_VERTICAL_PAIR_PROOF_SIZES_PX.to_vec(),
     }
+}
+
+fn static_rust_probe_plan() -> CanonicalProbePlan {
+    let mut probes = canonical_probe_plan();
+    let russian_chars = RUSSIAN_ALPHABET.chars().collect::<Vec<_>>();
+    probes.chars.extend(russian_chars.iter().copied());
+    probes.overhang_chars.extend(russian_chars.iter().copied());
+    probes
+        .pairs
+        .extend(russian_chars.iter().copied().flat_map(|left| {
+            russian_chars
+                .iter()
+                .copied()
+                .map(move |right| (left, right))
+        }));
+    probes
 }
 
 fn normalize_font_key(s: &str) -> String {
@@ -1011,6 +1065,263 @@ fn font_table_fact_bits(table: &merman_render::text::FontMetricsTableData) -> Ve
     facts
 }
 
+fn ff_mermaid_font_metrics_tables(
+    tables: &[merman_render::text::FontMetricsTableData],
+) -> Result<Vec<&merman_render::text::FontMetricsTableData>, XtaskError> {
+    let font_keys = tables
+        .iter()
+        .map(|table| table.font_key.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if font_keys.len() != 1 {
+        return Err(XtaskError::SvgCompareFailed(
+            "static Rust font metrics require exactly one font family".to_string(),
+        ));
+    }
+    let font_key = *font_keys.first().expect("validated one font family");
+    let mut selected = Vec::with_capacity(FontVariant::ALL.len());
+    for variant in FontVariant::ALL.map(FontVariant::profile_variant) {
+        let mut matches = tables
+            .iter()
+            .filter(|table| table.font_key == font_key && table.variant == variant);
+        let table = matches.next().ok_or_else(|| {
+            XtaskError::SvgCompareFailed(format!(
+                "missing static font metrics variant {}",
+                variant.rust_name()
+            ))
+        })?;
+        if matches.next().is_some() {
+            return Err(XtaskError::SvgCompareFailed(format!(
+                "duplicate static font metrics variant {}",
+                variant.rust_name()
+            )));
+        }
+        selected.push(table);
+    }
+    Ok(selected)
+}
+
+fn rust_f64(value: f64) -> String {
+    format!("f64::from_bits(0x{:016x})", value.to_bits())
+}
+
+fn static_table_prefix(variant: merman_render::text::FontMetricsVariantData) -> &'static str {
+    match variant {
+        merman_render::text::FontMetricsVariantData::Regular => "FONT_REGULAR",
+        merman_render::text::FontMetricsVariantData::Bold => "FONT_BOLD",
+        merman_render::text::FontMetricsVariantData::Italic => "FONT_ITALIC",
+        merman_render::text::FontMetricsVariantData::BoldItalic => "FONT_BOLD_ITALIC",
+    }
+}
+
+fn write_static_char_metrics(source: &mut String, name: &str, entries: &[(char, f64)]) {
+    let _ = writeln!(source, "static {name}: &[(char, f64)] = &[");
+    for (character, value) in entries {
+        let _ = writeln!(source, "    ({character:?}, {}),", rust_f64(*value));
+    }
+    let _ = writeln!(source, "];\n");
+}
+
+fn write_static_pair_metrics(source: &mut String, name: &str, entries: &[(u32, u32, f64)]) {
+    let _ = writeln!(source, "static {name}: &[(u32, u32, f64)] = &[");
+    for (left, right, value) in entries {
+        let _ = writeln!(source, "    ({left}, {right}, {}),", rust_f64(*value));
+    }
+    let _ = writeln!(source, "];\n");
+}
+
+fn static_ff_mermaid_font_metrics_module(
+    tables: &[merman_render::text::FontMetricsTableData],
+    font_assets: Option<&StaticFontAssets>,
+) -> Result<String, XtaskError> {
+    let tables = ff_mermaid_font_metrics_tables(tables)?;
+    for table in &tables {
+        let sorted_chars =
+            |entries: &[(char, f64)]| entries.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let sorted_pairs = |entries: &[(u32, u32, f64)]| {
+            entries
+                .windows(2)
+                .all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1))
+        };
+        let finite = std::iter::once(table.default_em)
+            .chain(table.entries.iter().map(|entry| entry.1))
+            .chain(table.kern_pairs.iter().map(|entry| entry.2))
+            .chain(table.space_trigrams.iter().map(|entry| entry.2))
+            .chain(std::iter::once(table.svg_scale))
+            .chain(std::iter::once(table.svg_bbox_overhang_left_default_em))
+            .chain(std::iter::once(table.svg_bbox_overhang_right_default_em))
+            .chain(table.svg_bbox_overhang_left.iter().map(|entry| entry.1))
+            .chain(table.svg_bbox_overhang_right.iter().map(|entry| entry.1))
+            .all(f64::is_finite);
+        if !finite
+            || !sorted_chars(&table.entries)
+            || !sorted_pairs(&table.kern_pairs)
+            || !sorted_pairs(&table.space_trigrams)
+            || !sorted_chars(&table.svg_bbox_overhang_left)
+            || !sorted_chars(&table.svg_bbox_overhang_right)
+        {
+            return Err(XtaskError::SvgCompareFailed(format!(
+                "invalid static font metrics table {} {}",
+                table.font_key,
+                table.variant.rust_name()
+            )));
+        }
+    }
+
+    let mut source = String::new();
+    let _ = writeln!(source, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+    let _ = writeln!(source, "pub(crate) enum FontVariant {{");
+    for variant in FontVariant::ALL {
+        let _ = writeln!(source, "    {},", variant.profile_variant().rust_name());
+    }
+    let _ = writeln!(source, "}}\n");
+    let _ = writeln!(source, "#[derive(Debug)]");
+    let _ = writeln!(source, "pub(crate) struct FontMetricsTable {{");
+    let _ = writeln!(source, "    pub(crate) variant: FontVariant,");
+    let _ = writeln!(source, "    pub(crate) default_em: f64,");
+    let _ = writeln!(source, "    pub(crate) svg_scale: f64,");
+    let _ = writeln!(
+        source,
+        "    pub(crate) svg_bbox_overhang_left_default_em: f64,"
+    );
+    let _ = writeln!(
+        source,
+        "    pub(crate) svg_bbox_overhang_right_default_em: f64,"
+    );
+    let _ = writeln!(source, "    pub(crate) entries: &'static [(char, f64)],");
+    let _ = writeln!(
+        source,
+        "    pub(crate) kern_pairs: &'static [(u32, u32, f64)],"
+    );
+    let _ = writeln!(
+        source,
+        "    pub(crate) space_trigrams: &'static [(u32, u32, f64)],"
+    );
+    let _ = writeln!(
+        source,
+        "    pub(crate) svg_bbox_overhang_left: &'static [(char, f64)],"
+    );
+    let _ = writeln!(
+        source,
+        "    pub(crate) svg_bbox_overhang_right: &'static [(char, f64)],"
+    );
+    let _ = writeln!(source, "}}\n");
+
+    for table in &tables {
+        let prefix = static_table_prefix(table.variant);
+        let _ = writeln!(source, "// Static table: {}.", table.variant.rust_name());
+        write_static_char_metrics(&mut source, &format!("{prefix}_ENTRIES"), &table.entries);
+        write_static_pair_metrics(
+            &mut source,
+            &format!("{prefix}_KERN_PAIRS"),
+            &table.kern_pairs,
+        );
+        write_static_pair_metrics(
+            &mut source,
+            &format!("{prefix}_SPACE_TRIGRAMS"),
+            &table.space_trigrams,
+        );
+        write_static_char_metrics(
+            &mut source,
+            &format!("{prefix}_OVERHANG_LEFT"),
+            &table.svg_bbox_overhang_left,
+        );
+        write_static_char_metrics(
+            &mut source,
+            &format!("{prefix}_OVERHANG_RIGHT"),
+            &table.svg_bbox_overhang_right,
+        );
+        let _ = writeln!(
+            source,
+            "static {prefix}: FontMetricsTable = FontMetricsTable {{"
+        );
+        let _ = writeln!(
+            source,
+            "    variant: FontVariant::{},",
+            table.variant.rust_name()
+        );
+        let _ = writeln!(source, "    default_em: {},", rust_f64(table.default_em));
+        let _ = writeln!(source, "    svg_scale: {},", rust_f64(table.svg_scale));
+        let _ = writeln!(
+            source,
+            "    svg_bbox_overhang_left_default_em: {},",
+            rust_f64(table.svg_bbox_overhang_left_default_em)
+        );
+        let _ = writeln!(
+            source,
+            "    svg_bbox_overhang_right_default_em: {},",
+            rust_f64(table.svg_bbox_overhang_right_default_em)
+        );
+        let _ = writeln!(source, "    entries: {prefix}_ENTRIES,");
+        let _ = writeln!(source, "    kern_pairs: {prefix}_KERN_PAIRS,");
+        let _ = writeln!(source, "    space_trigrams: {prefix}_SPACE_TRIGRAMS,");
+        let _ = writeln!(
+            source,
+            "    svg_bbox_overhang_left: {prefix}_OVERHANG_LEFT,"
+        );
+        let _ = writeln!(
+            source,
+            "    svg_bbox_overhang_right: {prefix}_OVERHANG_RIGHT,"
+        );
+        let _ = writeln!(source, "}};\n");
+    }
+
+    let _ = writeln!(source, "pub(crate) fn lookup_font_metrics(");
+    let _ = writeln!(source, "    variant: FontVariant,");
+    let _ = writeln!(source, ") -> Option<&'static FontMetricsTable> {{");
+    let _ = writeln!(source, "    match variant {{");
+    for table in &tables {
+        let prefix = static_table_prefix(table.variant);
+        let _ = writeln!(
+            source,
+            "        FontVariant::{} => Some(&{prefix}),",
+            table.variant.rust_name()
+        );
+    }
+    let _ = writeln!(source, "    }}");
+    let _ = writeln!(source, "}}\n");
+
+    let payload_digest = Sha256::digest(source.as_bytes());
+    let mut generated = String::new();
+    let _ = writeln!(generated, "// @generated; DO NOT EDIT MANUALLY.");
+    let _ = writeln!(
+        generated,
+        "// Font family: {:?}. Regenerate with `cargo run -p xtask -- gen-font-metrics --static-rust-out <OUTPUT.rs> --font <FONT_FAMILY> --font-regular-file <REGULAR.woff2> --font-italic-file <ITALIC.woff2> --font-size 16 --browser-exe <CHROME_131>`.",
+        font_assets.map_or(tables[0].font_key.as_str(), |assets| assets.family.as_str())
+    );
+    let _ = writeln!(
+        generated,
+        "// Mermaid CLI font-metrics profile version: {}.",
+        crate::cmd::PINNED_MERMAID_CLI_VERSION
+    );
+    if let Some(font_assets) = font_assets {
+        let _ = writeln!(
+            generated,
+            "// Regular font SHA-256: {}.",
+            font_assets.regular_sha256
+        );
+        let _ = writeln!(
+            generated,
+            "// Italic font SHA-256: {}.",
+            font_assets.italic_sha256
+        );
+        let _ = writeln!(
+            generated,
+            "// CSS features: font-optical-sizing:none; font-kerning:normal; font-variant-ligatures:none."
+        );
+    }
+    let _ = writeln!(
+        generated,
+        "// Static metrics payload SHA-256: {payload_digest:x}."
+    );
+    let _ = writeln!(
+        generated,
+        "// Browser probe: Chrome {PINNED_FONT_METRICS_BROWSER_VERSION}."
+    );
+    let _ = writeln!(generated);
+    generated.push_str(&source);
+    Ok(generated)
+}
+
 fn write_compact_font_metrics_profile(
     out_path: &Path,
     tables: &[merman_render::text::FontMetricsTableData],
@@ -1030,6 +1341,9 @@ fn write_compact_font_metrics_profile(
 pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
     let mut in_dir: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
+    let mut static_rust_out_path: Option<PathBuf> = None;
+    let mut font_regular_file: Option<PathBuf> = None;
+    let mut font_italic_file: Option<PathBuf> = None;
     let mut base_font_size_px: f64 = 16.0;
     let mut debug_text: Option<String> = None;
     let mut debug_dump: usize = 0;
@@ -1048,6 +1362,18 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
             "--out" => {
                 i += 1;
                 out_path = args.get(i).map(PathBuf::from);
+            }
+            "--static-rust-out" => {
+                i += 1;
+                static_rust_out_path = args.get(i).map(PathBuf::from);
+            }
+            "--font-regular-file" => {
+                i += 1;
+                font_regular_file = args.get(i).map(PathBuf::from);
+            }
+            "--font-italic-file" => {
+                i += 1;
+                font_italic_file = args.get(i).map(PathBuf::from);
             }
             "--font-size" => {
                 i += 1;
@@ -1099,7 +1425,13 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
         i += 1;
     }
 
-    let out_path = out_path.ok_or(XtaskError::Usage)?;
+    if out_path.is_none() == static_rust_out_path.is_none()
+        || font_regular_file.is_some() != font_italic_file.is_some()
+        || (static_rust_out_path.is_none()
+            && (font_regular_file.is_some() || font_italic_file.is_some()))
+    {
+        return Err(XtaskError::Usage);
+    }
     if !matches!(backend.as_str(), "browser" | "puppeteer") {
         return Err(XtaskError::Usage);
     }
@@ -1108,7 +1440,9 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
     }
 
     if measurement_context.uses_body_attached_svg()
-        && (in_dir.is_some() || !explicit_font_families.is_empty())
+        && (in_dir.is_some()
+            || !explicit_font_families.is_empty()
+            || static_rust_out_path.is_some())
     {
         return Err(XtaskError::Usage);
     }
@@ -1151,6 +1485,14 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
             probes: canonical_probe_plan(),
         },
     };
+    let selection = if static_rust_out_path.is_some() {
+        MeasurementSelection {
+            fonts: selection.fonts,
+            probes: static_rust_probe_plan(),
+        }
+    } else {
+        selection
+    };
     if selection.fonts.is_empty() {
         if !explicit_font_families.is_empty() {
             return Err(XtaskError::Usage);
@@ -1165,6 +1507,20 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
     }
     let font_family_by_key = selection.fonts;
     let probe_plan = selection.probes;
+    let static_font_assets = match (font_regular_file.as_deref(), font_italic_file.as_deref()) {
+        (Some(regular), Some(italic)) => {
+            let font_family = font_family_by_key
+                .values()
+                .next()
+                .ok_or(XtaskError::Usage)?;
+            Some(load_static_font_assets(font_family, regular, italic)?)
+        }
+        (None, None) => None,
+        _ => unreachable!("font asset options were validated together"),
+    };
+    let font_face_css = static_font_assets
+        .as_ref()
+        .map_or("", |assets| assets.css.as_str());
     let metrics_probe_font_size_px = if measurement_context.uses_body_attached_svg() {
         MERMAID_CALCULATE_TEXT_DIMENSIONS_METRICS_PROBE_SIZE_PX
     } else {
@@ -1249,6 +1605,7 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn measure_text_widths_via_browser(
         node_cwd: &Path,
         browser_exe: &Path,
@@ -1257,6 +1614,7 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
         variant: FontVariant,
         strings: &[String],
         measurement_context: MeasurementContext,
+        font_face_css: &str,
     ) -> Result<Vec<f64>, XtaskError> {
         use std::process::Stdio;
 
@@ -1272,6 +1630,7 @@ pub(crate) fn gen_font_metrics(args: Vec<String>) -> Result<(), XtaskError> {
             "font_style": variant.css_font_style(),
             "strings": strings,
             "measurement_context": measurement_context.cli_name(),
+            "font_face_css": font_face_css,
         })
         .to_string();
 
@@ -1280,6 +1639,14 @@ const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+let fontFaceCss = '';
+if (input.font_face_css) {
+  const font = JSON.parse(input.font_face_css);
+  const family = JSON.stringify(font.family);
+  const regular = fs.readFileSync(font.regular_path).toString('base64');
+  const italic = fs.readFileSync(font.italic_path).toString('base64');
+  fontFaceCss = `@font-face{font-family:${family};font-style:normal;font-weight:100 900;src:url(data:font/woff2;base64,${regular}) format('woff2')}@font-face{font-family:${family};font-style:italic;font-weight:100 900;src:url(data:font/woff2;base64,${italic}) format('woff2')}*{font-optical-sizing:none;font-kerning:normal;font-variant-ligatures:none}`;
+}
 const browserExe = input.browser_exe;
 const fontFamily = input.font_family;
 const fontSizePx = input.font_size_px;
@@ -1302,7 +1669,15 @@ const measurementContext = input.measurement_context;
 
    const page = await browser.newPage();
    await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 1 });
-   await page.setContent(`<!doctype html><html><head><style>body{margin:0;padding:0;} p{margin:0;}</style></head><body></body></html>`);
+   await page.setContent(`<!doctype html><html><head><style>${fontFaceCss} body{margin:0;padding:0;} p{margin:0;}</style></head><body></body></html>`);
+   await page.evaluate(async (fontFamily) => {
+    await Promise.all([
+      document.fonts.load(`400 16px ${fontFamily}`),
+      document.fonts.load(`700 16px ${fontFamily}`),
+      document.fonts.load(`italic 400 16px ${fontFamily}`),
+      document.fonts.load(`italic 700 16px ${fontFamily}`),
+    ]);
+  }, input.font_family);
 
    const widths = await page.evaluate(({ strings, fontFamily, fontSizePx, fontWeight, fontStyle, measurementContext }) => {
      if (measurementContext === 'mermaid-calculate-text-dimensions') {
@@ -1406,6 +1781,7 @@ const measurementContext = input.measurement_context;
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn measure_svg_text_bbox_widths_via_browser(
         node_cwd: &Path,
         browser_exe: &Path,
@@ -1414,6 +1790,7 @@ const measurementContext = input.measurement_context;
         variant: FontVariant,
         strings: &[String],
         measurement_context: MeasurementContext,
+        font_face_css: &str,
     ) -> Result<Vec<f64>, XtaskError> {
         use std::process::Stdio;
         if strings.is_empty() {
@@ -1427,6 +1804,7 @@ const measurementContext = input.measurement_context;
             "font_style": variant.css_font_style(),
             "strings": strings,
             "measurement_context": measurement_context.cli_name(),
+            "font_face_css": font_face_css,
         })
         .to_string();
         const JS: &str = r#"
@@ -1434,6 +1812,14 @@ const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+let fontFaceCss = '';
+if (input.font_face_css) {
+  const font = JSON.parse(input.font_face_css);
+  const family = JSON.stringify(font.family);
+  const regular = fs.readFileSync(font.regular_path).toString('base64');
+  const italic = fs.readFileSync(font.italic_path).toString('base64');
+  fontFaceCss = `@font-face{font-family:${family};font-style:normal;font-weight:100 900;src:url(data:font/woff2;base64,${regular}) format('woff2')}@font-face{font-family:${family};font-style:italic;font-weight:100 900;src:url(data:font/woff2;base64,${italic}) format('woff2')}*{font-optical-sizing:none;font-kerning:normal;font-variant-ligatures:none}`;
+}
 const browserExe = input.browser_exe;
 const fontFamily = input.font_family;
 const fontSizePx = input.font_size_px;
@@ -1450,7 +1836,15 @@ const measurementContext = input.measurement_context;
   });
 
   const page = await browser.newPage();
-  await page.setContent(`<!doctype html><html><head><style>body{margin:0;padding:0;}</style></head><body></body></html>`);
+  await page.setContent(`<!doctype html><html><head><style>${fontFaceCss} body{margin:0;padding:0;}</style></head><body></body></html>`);
+  await page.evaluate(async (fontFamily) => {
+    await Promise.all([
+      document.fonts.load(`400 16px ${fontFamily}`),
+      document.fonts.load(`700 16px ${fontFamily}`),
+      document.fonts.load(`italic 400 16px ${fontFamily}`),
+      document.fonts.load(`italic 700 16px ${fontFamily}`),
+    ]);
+  }, input.font_family);
 
   const widths = await page.evaluate(({ strings, fontFamily, fontSizePx, fontWeight, fontStyle, measurementContext }) => {
     const out = [];
@@ -1538,6 +1932,7 @@ const measurementContext = input.measurement_context;
         bbox_h: f64,
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn measure_svg_text_bbox_metrics_via_browser(
         node_cwd: &Path,
         browser_exe: &Path,
@@ -1546,6 +1941,7 @@ const measurementContext = input.measurement_context;
         variant: FontVariant,
         strings: &[String],
         measurement_context: MeasurementContext,
+        font_face_css: &str,
     ) -> Result<Vec<SvgTextBBoxMetrics>, XtaskError> {
         use std::process::Stdio;
         if strings.is_empty() {
@@ -1559,6 +1955,7 @@ const measurementContext = input.measurement_context;
             "font_style": variant.css_font_style(),
             "strings": strings,
             "measurement_context": measurement_context.cli_name(),
+            "font_face_css": font_face_css,
         })
         .to_string();
         const JS: &str = r#"
@@ -1566,6 +1963,14 @@ const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+let fontFaceCss = '';
+if (input.font_face_css) {
+  const font = JSON.parse(input.font_face_css);
+  const family = JSON.stringify(font.family);
+  const regular = fs.readFileSync(font.regular_path).toString('base64');
+  const italic = fs.readFileSync(font.italic_path).toString('base64');
+  fontFaceCss = `@font-face{font-family:${family};font-style:normal;font-weight:100 900;src:url(data:font/woff2;base64,${regular}) format('woff2')}@font-face{font-family:${family};font-style:italic;font-weight:100 900;src:url(data:font/woff2;base64,${italic}) format('woff2')}*{font-optical-sizing:none;font-kerning:normal;font-variant-ligatures:none}`;
+}
 const browserExe = input.browser_exe;
 const fontFamily = input.font_family;
 const fontSizePx = input.font_size_px;
@@ -1582,7 +1987,15 @@ const measurementContext = input.measurement_context;
   });
 
   const page = await browser.newPage();
-  await page.setContent(`<!doctype html><html><head><style>body{margin:0;padding:0;}</style></head><body></body></html>`);
+  await page.setContent(`<!doctype html><html><head><style>${fontFaceCss} body{margin:0;padding:0;}</style></head><body></body></html>`);
+  await page.evaluate(async (fontFamily) => {
+    await Promise.all([
+      document.fonts.load(`400 16px ${fontFamily}`),
+      document.fonts.load(`700 16px ${fontFamily}`),
+      document.fonts.load(`italic 400 16px ${fontFamily}`),
+      document.fonts.load(`italic 700 16px ${fontFamily}`),
+    ]);
+  }, input.font_family);
 
   const out = await page.evaluate(({ strings, fontFamily, fontSizePx, fontWeight, fontStyle, measurementContext }) => {
     const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1684,6 +2097,7 @@ const measurementContext = input.measurement_context;
         variant: FontVariant,
         batches: &[(f64, Vec<String>)],
         measurement_context: MeasurementContext,
+        font_face_css: &str,
     ) -> Result<Vec<Vec<SvgVerticalShapeMeasurements>>, XtaskError> {
         use std::process::Stdio;
         if batches.is_empty() {
@@ -1705,6 +2119,7 @@ const measurementContext = input.measurement_context;
             "font_style": variant.css_font_style(),
             "batches": batches,
             "measurement_context": measurement_context.cli_name(),
+            "font_face_css": font_face_css,
         })
         .to_string();
         const JS: &str = r#"
@@ -1712,6 +2127,14 @@ const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+let fontFaceCss = '';
+if (input.font_face_css) {
+  const font = JSON.parse(input.font_face_css);
+  const family = JSON.stringify(font.family);
+  const regular = fs.readFileSync(font.regular_path).toString('base64');
+  const italic = fs.readFileSync(font.italic_path).toString('base64');
+  fontFaceCss = `@font-face{font-family:${family};font-style:normal;font-weight:100 900;src:url(data:font/woff2;base64,${regular}) format('woff2')}@font-face{font-family:${family};font-style:italic;font-weight:100 900;src:url(data:font/woff2;base64,${italic}) format('woff2')}*{font-optical-sizing:none;font-kerning:normal;font-variant-ligatures:none}`;
+}
 
 (async () => {
   const browser = await puppeteer.launch({
@@ -1721,7 +2144,15 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   });
   const page = await browser.newPage();
   await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 1 });
-  await page.setContent('<!doctype html><html><head><style>body{margin:0;padding:0;}</style></head><body></body></html>');
+  await page.setContent(`<!doctype html><html><head><style>${fontFaceCss} body{margin:0;padding:0;}</style></head><body></body></html>`);
+  await page.evaluate(async (fontFamily) => {
+    await Promise.all([
+      document.fonts.load(`400 16px ${fontFamily}`),
+      document.fonts.load(`700 16px ${fontFamily}`),
+      document.fonts.load(`italic 400 16px ${fontFamily}`),
+      document.fonts.load(`italic 700 16px ${fontFamily}`),
+    ]);
+  }, input.font_family);
 
 	  const output = await page.evaluate(({ batches, fontFamily, fontWeight, fontStyle }) => {
 	    const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1883,6 +2314,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
         base_font_size_px: f64,
         browser_exe: Option<&Path>,
         measurement_context: MeasurementContext,
+        font_face_css: &str,
     ) -> Result<BTreeMap<(String, FontVariant), FontTable>, XtaskError> {
         let browser_exe = if let Some(p) = browser_exe {
             p.to_path_buf()
@@ -1913,6 +2345,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                     variant,
                     &char_strings,
                     measurement_context,
+                    font_face_css,
                 )?;
                 let mut measured: BTreeMap<char, f64> = BTreeMap::new();
                 for (ch, w_px) in chars.iter().copied().zip(widths_px) {
@@ -1954,6 +2387,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                         variant,
                         &pair_strings,
                         measurement_context,
+                        font_face_css,
                     )?;
                     for ((a, b), w_px) in probe_plan.pairs.iter().copied().zip(widths_px) {
                         let a_em = char_em.get(&a).copied().unwrap_or(default_em);
@@ -1991,6 +2425,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                         variant,
                         &space_strings,
                         measurement_context,
+                        font_face_css,
                     )?;
                     let space_em = char_em.get(&' ').copied().unwrap_or(default_em);
                     for ((a, b), w_px) in probe_plan
@@ -2043,6 +2478,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
         metrics_probe_font_size_px,
         browser_exe.as_deref(),
         measurement_context,
+        font_face_css,
     )?;
 
     // Compare browser HTML and SVG measurements of the same fixed synthetic strings. Fixture
@@ -2099,6 +2535,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             *variant,
             &batches,
             measurement_context,
+            font_face_css,
         )?;
         let expected_batch_count = probe_plan.svg_vertical_font_sizes_px.len()
             + 1
@@ -2224,6 +2661,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             FontVariant::Regular,
             &probe_plan.svg_scale_strings,
             measurement_context,
+            font_face_css,
         )?;
         let cssom_fallback = measure_svg_text_bbox_metrics_via_browser(
             &node_cwd,
@@ -2233,6 +2671,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             FontVariant::Regular,
             &probe_plan.svg_scale_strings,
             measurement_context,
+            font_face_css,
         )?;
         let same_resolution = baseline.iter().zip(&cssom_fallback).all(|(a, b)| {
             (a.adv_px - b.adv_px).abs() <= 1e-9
@@ -2273,6 +2712,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             *variant,
             &probe_plan.svg_scale_strings,
             measurement_context,
+            font_face_css,
         )?;
         let svg_widths = measure_svg_text_bbox_widths_via_browser(
             &node_cwd,
@@ -2282,6 +2722,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             *variant,
             &probe_plan.svg_scale_strings,
             measurement_context,
+            font_face_css,
         )?;
         let mut scales = html_widths
             .into_iter()
@@ -2319,6 +2760,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                 *variant,
                 &strings,
                 measurement_context,
+                font_face_css,
             )?;
 
             let mut left_all: Vec<f64> = Vec::new();
@@ -2431,7 +2873,15 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             line_bbox_height_px: MERMAID_CALCULATE_TEXT_DIMENSIONS_BASELINE_LINE_HEIGHT_PX,
         },
     );
-    write_compact_font_metrics_profile(&out_path, &profile_tables, calculate_text_dimensions)
+    if let Some(out_path) = out_path {
+        write_compact_font_metrics_profile(&out_path, &profile_tables, calculate_text_dimensions)?;
+    }
+    if let Some(static_rust_out_path) = static_rust_out_path {
+        let source =
+            static_ff_mermaid_font_metrics_module(&profile_tables, static_font_assets.as_ref())?;
+        write_generated_file_transactionally(&static_rust_out_path, source.as_bytes())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2443,8 +2893,10 @@ mod tests {
         MeasurementContext, MermaidCalculateTextDimensionsMetadata, SvgVerticalCapabilityData,
         SvgVerticalMeasurement, SvgVerticalPairUnionProof, canonical_probe_plan,
         compact_font_metrics_artifacts, compact_svg_vertical_size_profile,
-        encode_svg_vertical_profile_sets, gen_font_metrics, measurement_selection_from_svg_sources,
-        verify_svg_vertical_pair_union, write_generated_file_transactionally,
+        encode_svg_vertical_profile_sets, ff_mermaid_font_metrics_tables, gen_font_metrics,
+        measurement_selection_from_svg_sources, static_ff_mermaid_font_metrics_module,
+        static_rust_probe_plan, verify_svg_vertical_pair_union,
+        write_generated_file_transactionally,
     };
     use std::collections::BTreeMap;
     use std::fs;
@@ -2606,6 +3058,145 @@ mod tests {
     }
 
     #[test]
+    fn static_ff_mermaid_module_is_deterministic_complete_and_lossless() {
+        let binary = fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../merman-render/src/generated/mermaid_font_metrics_11_16_0.bin"),
+        )
+        .expect("checked-in font metrics profile");
+        let all_tables = merman_render::text::decode_font_metrics_profile(&binary)
+            .expect("decode checked-in font metrics profile");
+        let tables = all_tables
+            .into_iter()
+            .filter(|table| table.font_key == "sans-serif")
+            .collect::<Vec<_>>();
+        let selected = ff_mermaid_font_metrics_tables(&tables).expect("select font tables");
+        let first = static_ff_mermaid_font_metrics_module(&tables, None).expect("generate module");
+        let second =
+            static_ff_mermaid_font_metrics_module(&tables, None).expect("regenerate module");
+
+        assert_eq!(first, second);
+        assert_eq!(selected.len(), 4);
+        assert_eq!(first.matches("// Static table:").count(), 4);
+        assert_eq!(first.matches("=> Some(&").count(), 4);
+        assert_eq!(first.matches("sans-serif").count(), 1);
+        for variant in ["Regular", "Bold", "Italic", "BoldItalic"] {
+            assert!(first.contains(&format!("FontVariant::{variant} => Some(&")));
+        }
+        for unwanted in [
+            "courier",
+            "trebuchetms,verdana,arial,sans-serif",
+            "helveticaneue,helvetica,sans-serif",
+            "mermaid-calculate-text-dimensions-cssom-fallback",
+            "svg_vertical",
+            "SvgVertical",
+        ] {
+            assert!(!first.contains(unwanted), "unexpected {unwanted:?}");
+        }
+        for forbidden in ["String", "Vec", "Box", "OnceLock", "LazyLock", "spin::Once"] {
+            assert!(!first.contains(forbidden), "unexpected {forbidden}");
+        }
+
+        let expected_bits = selected
+            .iter()
+            .flat_map(|table| {
+                std::iter::once(table.default_em)
+                    .chain(table.entries.iter().map(|entry| entry.1))
+                    .chain(table.kern_pairs.iter().map(|entry| entry.2))
+                    .chain(table.space_trigrams.iter().map(|entry| entry.2))
+                    .chain(std::iter::once(table.svg_scale))
+                    .chain(std::iter::once(table.svg_bbox_overhang_left_default_em))
+                    .chain(std::iter::once(table.svg_bbox_overhang_right_default_em))
+                    .chain(table.svg_bbox_overhang_left.iter().map(|entry| entry.1))
+                    .chain(table.svg_bbox_overhang_right.iter().map(|entry| entry.1))
+                    .map(f64::to_bits)
+            })
+            .fold(BTreeMap::<u64, usize>::new(), |mut counts, bits| {
+                *counts.entry(bits).or_default() += 1;
+                counts
+            });
+        let actual_bits = first
+            .match_indices("f64::from_bits(0x")
+            .map(|(offset, marker)| {
+                let start = offset + marker.len();
+                u64::from_str_radix(&first[start..start + 16], 16).expect("generated f64 bits")
+            })
+            .fold(BTreeMap::<u64, usize>::new(), |mut counts, bits| {
+                *counts.entry(bits).or_default() += 1;
+                counts
+            });
+        assert_eq!(actual_bits, expected_bits);
+
+        for table in selected {
+            assert!(table.entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
+            assert!(
+                table
+                    .kern_pairs
+                    .windows(2)
+                    .all(|pair| { (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1) })
+            );
+            assert!(
+                table
+                    .space_trigrams
+                    .windows(2)
+                    .all(|pair| { (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1) })
+            );
+            assert!(
+                table
+                    .svg_bbox_overhang_left
+                    .windows(2)
+                    .all(|pair| pair[0].0 < pair[1].0)
+            );
+            assert!(
+                table
+                    .svg_bbox_overhang_right
+                    .windows(2)
+                    .all(|pair| pair[0].0 < pair[1].0)
+            );
+        }
+    }
+
+    #[test]
+    fn static_ff_mermaid_module_compiles_as_no_std_without_alloc() {
+        let temp = TestDir::new("static-no-std");
+        let binary = fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../merman-render/src/generated/mermaid_font_metrics_11_16_0.bin"),
+        )
+        .expect("checked-in font metrics profile");
+        let tables = merman_render::text::decode_font_metrics_profile(&binary)
+            .expect("decode checked-in font metrics profile")
+            .into_iter()
+            .filter(|table| table.font_key == "sans-serif")
+            .collect::<Vec<_>>();
+        let generated =
+            static_ff_mermaid_font_metrics_module(&tables, None).expect("generate module");
+        let generated_path = temp.path().join("font_metrics.rs");
+        let crate_path = temp.path().join("lib.rs");
+        fs::write(&generated_path, &generated).expect("write generated module");
+        fs::write(&crate_path, "#![no_std]\ninclude!(\"font_metrics.rs\");\n")
+            .expect("write no_std test crate");
+
+        let output =
+            std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+                .arg("--crate-name=ff_mermaid_font_metrics_test")
+                .arg("--crate-type=lib")
+                .arg("--edition=2024")
+                .arg(&crate_path)
+                .arg("--out-dir")
+                .arg(temp.path())
+                .output()
+                .expect("run rustc");
+
+        assert!(
+            output.status.success(),
+            "generated no_std module did not compile:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        eprintln!("generated static module: {} bytes", generated.len());
+    }
+
+    #[test]
     fn heuristic_profile_generation_is_rejected() {
         let temp = TestDir::new("heuristic-profile");
         let input = temp.path().join("input");
@@ -2687,6 +3278,32 @@ mod tests {
             (1_u8..=64).collect::<Vec<_>>()
         );
         assert_eq!(probes.svg_vertical_pair_proof_sizes_px, vec![10, 16]);
+    }
+
+    #[test]
+    fn static_rust_probe_plan_adds_russian_glyphs_and_pairs_only() {
+        let canonical = canonical_probe_plan();
+        let probes = static_rust_probe_plan();
+        let russian = super::RUSSIAN_ALPHABET.chars().collect::<Vec<_>>();
+
+        assert_eq!(russian.len(), 66);
+        assert_eq!(probes.chars.len(), canonical.chars.len() + russian.len());
+        assert!(
+            russian
+                .iter()
+                .all(|character| probes.chars.contains(character))
+        );
+        assert_eq!(
+            probes.pairs.len(),
+            canonical.pairs.len() + russian.len() * russian.len()
+        );
+        assert!(probes.pairs.contains(&('Ё', 'ё')));
+        assert_eq!(
+            probes.internal_space_contexts,
+            canonical.internal_space_contexts
+        );
+        assert_eq!(probes.svg_vertical_chars, canonical.svg_vertical_chars);
+        assert_eq!(probes.svg_vertical_pairs, canonical.svg_vertical_pairs);
     }
 
     #[test]

@@ -1,3 +1,20 @@
+### Generate static font metrics
+
+Requires Chrome **131.0.6778.204**, regular and italic WOFF2 fonts, and
+`npm ci --prefix tools/mermaid-cli`. Run from the repository root with absolute paths:
+
+```sh
+cargo run --locked -p xtask -- gen-font-metrics \
+  --static-rust-out /path/to/font_metrics_static.rs \
+  --font "InterVariable" \
+  --font-regular-file /path/to/regular.woff2 \
+  --font-italic-file /path/to/italic.woff2 \
+  --font-size 16 \
+  --browser-exe /path/to/chrome
+```
+
+Generates static Rust tables for Regular, Bold, Italic, and BoldItalic.
+
 # Merman
 
 **A headless Rust implementation of [Mermaid] for parsing, layout, and rendering.**
